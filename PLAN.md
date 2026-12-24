@@ -135,17 +135,18 @@ Once resumed, run a script (e.g., Node `sharp` or Python `Pillow`) to:
   * `z-20` **Foreground Cutout (`mountain-ridge.png`):** Aligned 1:1 with `mountain.webp` (`object-cover`, identical positioning/scale base). Let it drift subtly with cursor position or scale slightly faster than `z-0` for tangible depth.
 * **Hand-Off to Act 04:** The top of `mountain.webp` is blown-out pure white sky. Scrolling past it transitions seamlessly into Act 04's stark `#FFFFFF` canvas with zero hard border.
 
-### Act 04 — The Tethered Gallery (`450vh` · `#FFFFFF`)
-* **Layout:** Stagger the 4 cropped B&W photos across the white canvas with generous open white space between them so the curves have room to sweep. **Do not add thick borders**—let the pure white top edges of `courtyard.webp` and `blur.webp` bleed invisibly into the background.
-* **Order:** `canyon.webp` → `courtyard.webp` → `towers.webp` → `blur.webp` (**last**).
-* **Bézier Splines & Anchor Nodes:**
-  * Pin crisp tiny square vector anchor nodes (white fill, `1px` black border, tiny black center dot) to the corners of each photo—including "floating" invisible white corners.
-  * Render a single fullscreen SVG overlay (`pointer-events-none` on lines, `pointer-events-auto` on nodes) drawing razor-thin black cubic/quadratic Bézier splines (`C` / `Q`) fanning out from a primary origin anchor node to each photo's corner nodes.
-  * Keep spline endpoints bound to each node's live `(x, y)` viewport coordinates inside the RAF loop so they never lag behind the images during scroll parallax.
-* **Interactivity:**
-  * As the user scrolls, photos drift vertically at slightly different parallax speeds while the curves dynamically bend and stretch.
-  * Users can **grab and drag** the square anchor nodes (or pull spline control points) with snappy spring physics, releasing them to snap back gently.
-* **Hand-Off to Act 05:** Scrolling past pulls the splines taut, collapsing the curves back into a single horizontal black line. Simultaneously, `blur.webp`'s pure white-to-black gradient (paired with a smooth black wipe) transitions the canvas back to pitch black `#000000`.
+### Act 04 — The Pluckable Strings (`380vh` · `#FFFFFF` → `#000000`)
+* **Concept & Zero UI / Zero Audio:** Stark `#FFFFFF` canvas with `25` razor-thin `#000000` horizontal strings (`1px–1.25px`) rendered on a single `devicePixelRatio`-scaled HTML5 `<canvas>` in one `requestAnimationFrame` loop. No text, no numbers, no labels, no sound toggle, no hover hints. (The 4 earlier gallery WebP photos and `src/data/gallery.ts` were removed.)
+* **String Physics (Damped Harmonic Oscillator):**
+  * Each string spans edge-to-edge (`0 → width`) as a quadratic Bézier curve (`quadraticCurveTo(cx, restY + dispY, width, restY)`).
+  * Pointer/touch sweeps grab and pull strings up to `~64px` (or pluck immediately on fast sweeps), releasing with a velocity impulse into framerate-independent spring oscillation (`force = -stiffness * dispY - damping * velY`), with graduated stiffness/damping from top to bottom for organic wave motion.
+  * Passive touch listeners preserve native vertical scrolling; a subtle one-time cascading center ripple at `~0.26` signals tactility without text.
+* **Timeline:**
+  * `0.00 – 0.08` **The Thread:** Hold stark `#FFFFFF` (seamless hand-off from Act 03's white sky) as a single center black hairline expands smoothly outward from center.
+  * `0.08 – 0.26` **Unfold:** Fan the single center line out into `25` evenly spaced strings spanning `12% – 88%` of viewport height.
+  * `0.26 – 0.78` **The Playable Hold:** Full interactive plucking + restrained scroll-velocity ripple.
+  * `0.78 – 0.90` **Collapse:** Pull all `25` strings back to dead center (`50%`) while damping active vibrations to `0` and disabling plucking.
+  * `0.90 – 1.00` **Exit to Act 05:** Expand that single center black line vertically (`1.5px → 100vh`) over `0.90 – 0.97` into solid `#000000`, holding pitch black through `1.00` into Act 05.
 
 ### Act 05 — The Outro (`100vh` · `#000000`)
 * **Visual:** Complete stillness and silence. Centered minimal **`LINE`** wordmark, a tiny credit line, and an optional miniature version of the eye that blinks once and flattens into a hairline.

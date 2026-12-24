@@ -2,51 +2,63 @@ import { useEffect, useRef } from 'react';
 import { useScroll } from 'motion/react';
 import { clamp, lerp, mapRange } from '../../utils/math';
 
-const WORLD_SIZE = 3000;
+const WORLD_SIZE = 3200;
 
-// Single continuous path with smooth quadratic (Q) 90° corners
-const INTRO_PATH_D = [
-  'M 260,560',
-  'L 980,560',
-  'Q 1040,560 1040,620',
-  'L 1040,1080',
-  'Q 1040,1140 1100,1140',
-  'L 1840,1140',
-  'Q 1900,1140 1900,1200',
-  'L 1900,1660',
-  'Q 1900,1720 1840,1720',
-  'L 1260,1720',
-  'Q 1200,1720 1200,1780',
-  'L 1200,2240',
-  'Q 1200,2300 1260,2300',
-  'L 1680,2300',
-].join(' ');
+const LINE_WORD_LEFT = 2140;
+const LINE_WORD_TOP = 2175;
+// Optical cap-height midpoint of 188px upright Inter Black `L` (2175 + 93 = 2268)
+const LINE_MID_Y = 2268;
+// Plugs flush into the solid white left stem of `L` (behind z-10 text, zero gap)
+const LINE_PLUG_X = LINE_WORD_LEFT + 20;
+
+function buildIntroPath(midY: number, plugX: number): string {
+  return [
+    'M 260,560',
+    'L 980,560',
+    'Q 1040,560 1040,620',
+    'L 1040,1080',
+    'Q 1040,1140 1100,1140',
+    'L 1840,1140',
+    'Q 1900,1140 1900,1200',
+    'L 1900,1660',
+    'Q 1900,1720 1840,1720',
+    'L 1260,1720',
+    'Q 1200,1720 1200,1780',
+    `L 1200,${(midY - 60).toFixed(1)}`,
+    `Q 1200,${midY.toFixed(1)} 1260,${midY.toFixed(1)}`,
+    `L ${plugX.toFixed(1)},${midY.toFixed(1)}`,
+  ].join(' ');
+}
+
+const INTRO_PATH_D = buildIntroPath(LINE_MID_Y, LINE_PLUG_X);
 
 interface CornerAnchor {
   x: number;
   y: number;
-  /** Approximate normalized path progress where the tip passes this corner */
   t: number;
 }
 
 const CORNER_ANCHORS: CornerAnchor[] = [
-  { x: 1040, y: 560, t: 0.21 },
-  { x: 1040, y: 1140, t: 0.36 },
-  { x: 1900, y: 1140, t: 0.56 },
-  { x: 1900, y: 1720, t: 0.70 },
-  { x: 1200, y: 1720, t: 0.84 },
-  { x: 1200, y: 2300, t: 0.94 },
+  { x: 1040, y: 560, t: 0.17 },
+  { x: 1040, y: 1140, t: 0.30 },
+  { x: 1900, y: 1140, t: 0.47 },
+  { x: 1900, y: 1720, t: 0.59 },
+  { x: 1200, y: 1720, t: 0.72 },
+  { x: 1200, y: LINE_MID_Y, t: 0.83 },
 ];
 
 export function Act01Intro() {
   const sectionRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const pathRef = useRef<SVGPathElement>(null);
   const tipDotRef = useRef<SVGCircleElement>(null);
   const anchorRefs = useRef<Array<SVGGElement | null>>([]);
   const wordRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const handoffLineRef = useRef<HTMLDivElement>(null);
   const lineWordRef = useRef<HTMLDivElement>(null);
+  const letterLRef = useRef<HTMLSpanElement>(null);
+  const letterIRef = useRef<HTMLSpanElement>(null);
+  const dropLineRef = useRef<SVGLineElement>(null);
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -59,81 +71,156 @@ export function Act01Intro() {
     ).matches;
     if (prefersReducedMotion) return;
 
+    const stageEl = stageRef.current;
     const pathEl = pathRef.current;
     const worldEl = worldRef.current;
-    if (!pathEl || !worldEl) return;
+    if (!stageEl || !pathEl || !worldEl) return;
 
-    const totalLength = pathEl.getTotalLength();
+    let totalLength = pathEl.getTotalLength();
     pathEl.style.strokeDasharray = `${totalLength}`;
     pathEl.style.strokeDashoffset = `${totalLength}`;
 
-    // Measure exact corner progress along the SVG path once
+    // Exact unscaled world coordinates of `I` stem center and drop start Y
+    let iCenterX = LINE_WORD_LEFT + 135;
+    let iStemStartY = LINE_WORD_TOP + 150;
+    let currentScale = 1;
+
+    const measureLetters = () => {
+      const worldRect = worldEl.getBoundingClientRect();
+      const safeScale = Math.max(currentScale, 0.1);
+
+      const lEl = letterLRef.current;
+      if (lEl) {
+        const lRect = lEl.getBoundingClientRect();
+        // Divide out active world scale to recover exact unscaled world coordinates
+        const lLeftWorld = (lRect.left - worldRect.left) / safeScale;
+        const lTopWorld = (lRect.top - worldRect.top) / safeScale;
+        const lWidthWorld = lRect.width / safeScale;
+        const lHeightWorld = lRect.height / safeScale;
+
+        const opticalMidY = lTopWorld + lHeightWorld * 0.49;
+        const plugX = lLeftWorld + Math.max(18, lWidthWorld * 0.18);
+        pathEl.setAttribute('d', buildIntroPath(opticalMidY, plugX));
+        totalLength = pathEl.getTotalLength();
+        pathEl.style.strokeDasharray = `${totalLength}`;
+
+        const lastCornerEl = anchorRefs.current[CORNER_ANCHORS.length - 1];
+        if (lastCornerEl) {
+          lastCornerEl.setAttribute(
+            'transform',
+            `translate(1200, ${opticalMidY.toFixed(1)})`
+          );
+        }
+      }
+
+      const iEl = letterIRef.current;
+      if (iEl) {
+        const iRect = iEl.getBoundingClientRect();
+        // Exact unscaled world center of the `I` stem
+        iCenterX = (iRect.left + iRect.width * 0.5 - worldRect.left) / safeScale;
+        const iTopWorld = (iRect.top - worldRect.top) / safeScale;
+        const iHeightWorld = iRect.height / safeScale;
+        iStemStartY = iTopWorld + iHeightWorld * 0.78;
+
+        if (dropLineRef.current) {
+          dropLineRef.current.setAttribute('x1', iCenterX.toFixed(2));
+          dropLineRef.current.setAttribute('x2', iCenterX.toFixed(2));
+          dropLineRef.current.setAttribute('y1', iStemStartY.toFixed(2));
+        }
+      }
+    };
+
     const startPt = pathEl.getPointAtLength(0);
     let camX = startPt.x;
     let camY = startPt.y - 30;
-    let camScale = 1;
+    let camScale = clamp(stageEl.clientWidth / 1080, 0.42, 1.0);
+    currentScale = camScale;
+
+    // Apply initial transform before first measurement so worldRect matches currentScale
+    const initTx = stageEl.clientWidth * 0.5 - camX * camScale;
+    const initTy = stageEl.clientHeight * 0.5 - camY * camScale;
+    worldEl.style.transform = `translate3d(${initTx.toFixed(2)}px, ${initTy.toFixed(2)}px, 0) scale(${camScale.toFixed(4)})`;
+
+    measureLetters();
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(measureLetters);
+    }
+
+    const resizeObserver = new ResizeObserver(() => {
+      measureLetters();
+    });
+    resizeObserver.observe(stageEl);
 
     let rafId = 0;
 
     const tick = () => {
       const progress = clamp(scrollYProgress.get(), 0, 1);
 
-      // Path draws from 0.00 -> 0.84; 0.84 -> 1.00 is the stretching `I` hand-off
+      // Use stageEl.clientWidth / clientHeight (excludes OS scrollbar width so 50% matches w-full)
+      const stageW = stageEl.clientWidth;
+      const stageH = stageEl.clientHeight;
+
+      // Incoming line reaches the left stem of `L` right at 0.84, handing straight off to the `I` drop
       const drawProgress = clamp(mapRange(progress, 0, 0.84, 0, 1), 0, 1);
       const currentLen = drawProgress * totalLength;
       const tip = pathEl.getPointAtLength(currentLen);
 
-      // Draw line via strokeDashoffset (GPU-friendly)
       pathEl.style.strokeDashoffset = `${totalLength - currentLen}`;
 
       if (tipDotRef.current) {
         tipDotRef.current.setAttribute('cx', `${tip.x}`);
         tipDotRef.current.setAttribute('cy', `${tip.y}`);
-        tipDotRef.current.style.opacity = progress > 0.85 ? '0' : '1';
+        const dotAlpha = clamp(mapRange(progress, 0.81, 0.84, 1, 0), 0, 1);
+        tipDotRef.current.style.opacity = dotAlpha.toFixed(3);
       }
 
-      // Subtle micro-zoom curve across travel segments, pulling back on LINE
+      // Subtle micro-zoom curve across travel segments, settling to 1.0 before hand-off
       let targetZoom = 1;
-      if (progress < 0.25) {
-        targetZoom = mapRange(progress, 0, 0.25, 1.0, 1.05);
-      } else if (progress < 0.52) {
-        targetZoom = mapRange(progress, 0.25, 0.52, 1.05, 0.97);
-      } else if (progress < 0.72) {
-        targetZoom = mapRange(progress, 0.52, 0.72, 0.97, 1.04);
-      } else if (progress < 0.86) {
-        targetZoom = mapRange(progress, 0.72, 0.86, 1.04, 0.94);
+      if (progress < 0.24) {
+        targetZoom = mapRange(progress, 0, 0.24, 1.0, 1.05);
+      } else if (progress < 0.50) {
+        targetZoom = mapRange(progress, 0.24, 0.50, 1.05, 0.97);
+      } else if (progress < 0.70) {
+        targetZoom = mapRange(progress, 0.50, 0.70, 0.97, 1.04);
+      } else if (progress < 0.84) {
+        targetZoom = mapRange(progress, 0.70, 0.84, 1.04, 0.96);
       } else {
-        targetZoom = mapRange(progress, 0.86, 1.0, 0.94, 1.0);
+        targetZoom = mapRange(progress, 0.84, 0.92, 0.96, 1.0);
       }
 
-      // Responsive base scale so mobile viewports never clip words
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const responsiveScale = clamp(vw / 1080, 0.42, 1.0);
+      const responsiveScale = clamp(stageW / 1080, 0.42, 1.0);
       const desiredScale = responsiveScale * targetZoom;
 
-      // Camera target follows the live tip, shifting cleanly to LINE's `I` at end
+      // Camera tracks tip, then centers squarely on the exact measured `I` stem of LINE
       let targetX = tip.x;
       let targetY = tip.y - 28;
-      if (progress > 0.78) {
-        const settleT = clamp(mapRange(progress, 0.78, 0.88, 0, 1), 0, 1);
-        // Center on the `I` stem of LINE (x = 1656, y = 2240)
-        targetX = lerp(tip.x, 1656, settleT);
-        targetY = lerp(tip.y - 28, 2240, settleT);
+      if (progress > 0.72) {
+        const settleT = clamp(mapRange(progress, 0.72, 0.83, 0, 1), 0, 1);
+        const easedSettle = settleT * settleT * (3 - 2 * settleT);
+        targetX = lerp(tip.x, iCenterX, easedSettle);
+        targetY = lerp(tip.y - 28, LINE_WORD_TOP + 92, easedSettle);
       }
 
-      // Slight spring/lerp lag so the line leads and pulls the camera around corners
-      const lag = 0.11;
-      camX = lerp(camX, targetX, lag);
-      camY = lerp(camY, targetY, lag);
-      camScale = lerp(camScale, desiredScale, 0.12);
+      // Kill all residual X lag over 0.85 -> 0.95 so drop line lands at exact stageW / 2
+      if (progress >= 0.95) {
+        camX = iCenterX;
+        camScale = desiredScale;
+      } else {
+        const lockT = clamp(mapRange(progress, 0.85, 0.95, 0, 1), 0, 1);
+        const xLag = lerp(0.11, 1.0, lockT * lockT);
+        camX = lerp(camX, targetX, xLag);
+        camScale = lerp(camScale, desiredScale, lerp(0.12, 1.0, lockT * lockT));
+      }
 
-      const tx = vw * 0.5 - camX * camScale;
-      const ty = vh * 0.5 - camY * camScale;
+      camY = lerp(camY, targetY, 0.14);
+      currentScale = camScale;
 
-      worldEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${camScale.toFixed(4)})`;
+      const tx = stageW * 0.5 - camX * camScale;
+      const ty = stageH * 0.5 - camY * camScale;
 
-      // Flash crisp vector anchor squares at each 90° corner as the tip passes
+      worldEl.style.transform = `translate3d(${tx.toFixed(3)}px, ${ty.toFixed(3)}px, 0) scale(${camScale.toFixed(5)})`;
+
+      // Flash crisp vector anchor squares at each 90° corner
       for (let i = 0; i < CORNER_ANCHORS.length; i++) {
         const node = anchorRefs.current[i];
         if (!node) continue;
@@ -145,10 +232,10 @@ export function Act01Intro() {
       // Progressive crisp opacity entrance for each word
       const wordWindows: ReadonlyArray<[number, number]> = [
         [0.0, 0.04], // EVERYTHING
-        [0.24, 0.34], // STARTS
-        [0.50, 0.60], // WITH
-        [0.67, 0.74], // A
-        [0.75, 0.82], // LINE
+        [0.20, 0.30], // STARTS
+        [0.44, 0.54], // WITH
+        [0.62, 0.70], // A
+        [0.74, 0.81], // LINE
       ];
 
       for (let i = 0; i < wordWindows.length; i++) {
@@ -159,21 +246,25 @@ export function Act01Intro() {
         el.style.opacity = alpha.toFixed(3);
       }
 
-      // Hand-off (0.85 -> 1.00): `LINE` recedes slightly as the `I` stroke elongates downward off bottom edge
-      const handoffT = clamp(mapRange(progress, 0.85, 1.0, 0, 1), 0, 1);
       if (lineWordRef.current) {
-        const wordFade = clamp(mapRange(handoffT, 0.15, 0.75, 1, 0), 0, 1);
-        lineWordRef.current.style.opacity = wordFade.toFixed(3);
+        lineWordRef.current.style.opacity = '1';
       }
 
-      if (handoffLineRef.current) {
-        if (handoffT <= 0.001) {
-          handoffLineRef.current.style.opacity = '0';
-          handoffLineRef.current.style.transform = 'translate3d(-50%, 0, 0) scaleY(0)';
+      // Single uninterrupted SVG vertical drop line extending from bottom center of `I` past bottom edge
+      const dropT = clamp(mapRange(progress, 0.835, 1.0, 0, 1), 0, 1);
+      if (dropLineRef.current) {
+        if (dropT <= 0.001) {
+          dropLineRef.current.style.opacity = '0';
+          dropLineRef.current.setAttribute('y2', iStemStartY.toFixed(2));
         } else {
-          handoffLineRef.current.style.opacity = '1';
-          // Elongates downward from center past the bottom edge
-          handoffLineRef.current.style.transform = `translate3d(-50%, 0, 0) scaleY(${handoffT.toFixed(4)})`;
+          // Extend well past viewport bottom (clipped cleanly by overflow-hidden)
+          const maxDropWorld = (stageH / Math.max(camScale, 0.3)) * 1.4;
+          const y2 = iStemStartY + maxDropWorld * dropT;
+          dropLineRef.current.style.opacity = '1';
+          dropLineRef.current.setAttribute('x1', iCenterX.toFixed(2));
+          dropLineRef.current.setAttribute('x2', iCenterX.toFixed(2));
+          dropLineRef.current.setAttribute('y1', iStemStartY.toFixed(2));
+          dropLineRef.current.setAttribute('y2', y2.toFixed(2));
         }
       }
 
@@ -181,7 +272,10 @@ export function Act01Intro() {
     };
 
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+    };
   }, [scrollYProgress]);
 
   return (
@@ -204,25 +298,29 @@ export function Act01Intro() {
           WITH A
         </p>
         <div className="h-12 w-px bg-white/80" />
-        <p className="font-display text-6xl font-black italic tracking-[-0.05em] uppercase sm:text-9xl">
+        <p className="font-display text-6xl font-black tracking-[-0.05em] text-white uppercase sm:text-9xl">
           LINE
         </p>
       </div>
 
       {/* Interactive 2D Camera-Rig Stage */}
-      <div className="sticky top-0 h-screen w-full overflow-hidden bg-black motion-reduce:hidden">
+      <div
+        ref={stageRef}
+        className="sticky top-0 h-screen w-full overflow-hidden bg-black motion-reduce:hidden"
+      >
         <div
           ref={worldRef}
           className="absolute top-0 left-0 origin-top-left will-change-transform"
           style={{ width: WORLD_SIZE, height: WORLD_SIZE }}
         >
-          {/* Single continuous SVG path + corner anchor nodes */}
+          {/* Single continuous SVG path, corner anchors, and uninterrupted `I` drop line */}
           <svg
             width={WORLD_SIZE}
             height={WORLD_SIZE}
             viewBox={`0 0 ${WORLD_SIZE} ${WORLD_SIZE}`}
-            className="pointer-events-none absolute inset-0 overflow-visible"
+            className="pointer-events-none absolute inset-0 z-0 overflow-visible"
             fill="none"
+            shapeRendering="geometricPrecision"
           >
             <path
               ref={pathRef}
@@ -233,6 +331,20 @@ export function Act01Intro() {
               strokeLinejoin="round"
             />
             <circle ref={tipDotRef} r="3" fill="#FFFFFF" cx="260" cy="560" />
+
+            {/* Single uninterrupted vertical drop line matching Act02Eye's exact 1.5px non-scaling stroke */}
+            <line
+              ref={dropLineRef}
+              x1={LINE_WORD_LEFT + 135}
+              y1={LINE_WORD_TOP + 150}
+              x2={LINE_WORD_LEFT + 135}
+              y2={LINE_WORD_TOP + 150}
+              stroke="#FFFFFF"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+              shapeRendering="geometricPrecision"
+              style={{ opacity: 0 }}
+            />
 
             {CORNER_ANCHORS.map((anchor, idx) => (
               <g
@@ -309,31 +421,27 @@ export function Act01Intro() {
             </span>
           </div>
 
-          {/* Word 5: LINE (oversized bold/italic) */}
+          {/* Word 5: LINE (upright, stark #FFFFFF, z-10 above SVG so incoming line tucks cleanly into `L`) */}
           <div
             ref={(el) => {
               wordRefs.current[4] = el;
             }}
-            className="pointer-events-none absolute select-none"
-            style={{ left: 1470, top: 2135, opacity: 0 }}
+            className="pointer-events-none absolute z-10 select-none"
+            style={{ left: LINE_WORD_LEFT, top: LINE_WORD_TOP, opacity: 0 }}
           >
             <div ref={lineWordRef}>
-              <span className="font-display block text-[188px] leading-none font-black italic tracking-[-0.06em] text-white uppercase">
-                LINE
+              <span className="font-display block text-[188px] leading-none font-black tracking-[-0.05em] text-white uppercase">
+                <span ref={letterLRef} className="inline-block tracking-normal -mr-[0.05em]">
+                  L
+                </span>
+                <span ref={letterIRef} className="inline-block tracking-normal -mr-[0.05em]">
+                  I
+                </span>
+                NE
               </span>
             </div>
           </div>
         </div>
-
-        {/* Hand-off vertical stroke elongating straight downward off the bottom edge into Act 02 */}
-        <div
-          ref={handoffLineRef}
-          className="pointer-events-none absolute top-1/2 left-1/2 h-[55vh] w-[1.5px] origin-top bg-white will-change-transform"
-          style={{
-            opacity: 0,
-            transform: 'translate3d(-50%, 0, 0) scaleY(0)',
-          }}
-        />
       </div>
     </section>
   );

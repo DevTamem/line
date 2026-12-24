@@ -1,92 +1,237 @@
 import { useEffect, useRef } from 'react';
 import { useSmoothScroll } from '../SmoothScroll';
-import { lerp } from '../../utils/math';
+import { clamp, ellipticalClamp, lerp } from '../../utils/math';
+
+const EYE_CENTER_Y = 50;
+const TOP_OPEN_Y = 10;
+const BOT_OPEN_Y = 90;
+
+const MAX_IRIS_X = 29;
+const MAX_IRIS_Y = 12;
+const PUPIL_PARALLAX = 0.24; // Extra travel multiplier inside iris group (matches Act02Eye)
+const FOLLOW_LAMBDA = 5.0; // Frame-rate-independent smoothing rate (slightly sluggish natural drift)
+
+const BLINK_DURATION_MS = 165;
+const BLINK_MIN_INTERVAL_MS = 2500;
+const BLINK_MAX_INTERVAL_MS = 4500;
+
+function randomBlinkInterval(): number {
+  return (
+    BLINK_MIN_INTERVAL_MS +
+    Math.random() * (BLINK_MAX_INTERVAL_MS - BLINK_MIN_INTERVAL_MS)
+  );
+}
 
 export function Act05Outro() {
   const sectionRef = useRef<HTMLElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const topLidRef = useRef<SVGPathElement>(null);
   const bottomLidRef = useRef<SVGPathElement>(null);
   const clipRef = useRef<SVGPathElement>(null);
+  const irisGroupRef = useRef<SVGGElement>(null);
+  const pupilGroupRef = useRef<SVGGElement>(null);
   const { scrollTo } = useSmoothScroll();
 
   useEffect(() => {
-    const prefersReducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches;
     const section = sectionRef.current;
     if (!section) return;
 
-    let rafId = 0;
-
     const setEyeOpen = (open: number) => {
-      const topY = lerp(50, 12, open);
-      const botY = lerp(50, 88, open);
+      const topY = lerp(EYE_CENTER_Y, TOP_OPEN_Y, open);
+      const botY = lerp(EYE_CENTER_Y, BOT_OPEN_Y, open);
+      const isEyeOpen = Math.abs(topY - EYE_CENTER_Y) > 0.35;
+
       const topD = `M 0,50 Q 100,${topY.toFixed(2)} 200,50`;
       const botD = `M 0,50 Q 100,${botY.toFixed(2)} 200,50`;
       const clipD = `M 0,50 Q 100,${topY.toFixed(2)} 200,50 Q 100,${botY.toFixed(2)} 0,50 Z`;
-      topLidRef.current?.setAttribute('d', topD);
-      bottomLidRef.current?.setAttribute('d', botD);
-      clipRef.current?.setAttribute('d', clipD);
+
+      if (topLidRef.current) topLidRef.current.setAttribute('d', topD);
+      if (bottomLidRef.current) {
+        bottomLidRef.current.setAttribute('d', botD);
+        bottomLidRef.current.style.opacity = isEyeOpen ? '1' : '0';
+      }
+      if (clipRef.current) clipRef.current.setAttribute('d', clipD);
     };
 
+    const setIrisPosition = (x: number, y: number) => {
+      if (irisGroupRef.current) {
+        irisGroupRef.current.setAttribute(
+          'transform',
+          `translate(${x.toFixed(2)}, ${y.toFixed(2)})`
+        );
+      }
+      if (pupilGroupRef.current) {
+        const px = x * PUPIL_PARALLAX;
+        const py = y * PUPIL_PARALLAX;
+        pupilGroupRef.current.setAttribute(
+          'transform',
+          `translate(${px.toFixed(2)}, ${py.toFixed(2)})`
+        );
+      }
+    };
+
+    // Always start cleanly open and centered
+    setEyeOpen(1);
+    setIrisPosition(0, 0);
+
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
     if (prefersReducedMotion) {
-      setEyeOpen(0);
       return;
     }
 
-    // Miniature eye opens gently, blinks once, then flattens into a quiet hairline
-    const runSequence = () => {
-      window.cancelAnimationFrame(rafId);
-      const start = performance.now();
+    const isTouchDevice = window.matchMedia(
+      '(hover: none) and (pointer: coarse)'
+    ).matches;
 
-      const animate = (now: number) => {
-        const t = (now - start) / 1000; // seconds
-        let open = 0;
-        if (t < 0.55) {
-          // Open smoothly
-          const k = t / 0.55;
-          open = 1 - Math.pow(1 - k, 3);
-        } else if (t < 1.25) {
-          // Hold open
-          open = 1;
-        } else if (t < 1.43) {
-          // Single crisp blink
-          const k = (t - 1.25) / 0.18;
-          open = k < 0.5 ? 1 - k * 2 : (k - 0.5) * 2;
-        } else if (t < 1.85) {
-          // Brief pause after blink
-          open = 1;
-        } else if (t < 2.65) {
-          // Flatten back into a hairline
-          const k = (t - 1.85) / 0.8;
-          open = 1 - k * k * (3 - 2 * k);
+    // Mutable animation state (zero React state updates in pointermove or RAF)
+    let isVisible = false;
+    let rafId = 0;
+    let lastTime = 0;
+
+    let targetX = 0;
+    let targetY = 0;
+    let smoothIrisX = 0;
+    let smoothIrisY = 0;
+
+    let nextBlinkTime = 0;
+    let blinkStartTime = -1;
+
+    const resetTargetToCenter = () => {
+      targetX = 0;
+      targetY = 0;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (isTouchDevice || e.pointerType === 'touch') {
+        resetTargetToCenter();
+        return;
+      }
+      if (!isVisible) return;
+
+      const svg = svgRef.current;
+      if (!svg) return;
+
+      const rect = svg.getBoundingClientRect();
+      const centerX = rect.left + rect.width * 0.5;
+      const centerY = rect.top + rect.height * 0.5;
+
+      const dx = e.clientX - centerX;
+      const dy = e.clientY - centerY;
+
+      const scaleX = Math.max(window.innerWidth * 0.35, 180);
+      const scaleY = Math.max(window.innerHeight * 0.35, 140);
+
+      const clamped = ellipticalClamp(
+        (dx / scaleX) * MAX_IRIS_X,
+        (dy / scaleY) * MAX_IRIS_Y,
+        MAX_IRIS_X,
+        MAX_IRIS_Y
+      );
+      targetX = clamped.x;
+      targetY = clamped.y;
+    };
+
+    const onWindowMouseOut = (e: MouseEvent) => {
+      if (!e.relatedTarget) {
+        resetTargetToCenter();
+      }
+    };
+
+    const tick = (now: number) => {
+      if (!isVisible) {
+        rafId = 0;
+        return;
+      }
+
+      const dt = lastTime > 0 ? Math.min((now - lastTime) / 1000, 0.1) : 1 / 60;
+      lastTime = now;
+
+      // Frame-rate-independent exponential smoothing toward cursor target
+      const followFactor = 1 - Math.exp(-FOLLOW_LAMBDA * dt);
+      smoothIrisX = lerp(smoothIrisX, targetX, followFactor);
+      smoothIrisY = lerp(smoothIrisY, targetY, followFactor);
+      setIrisPosition(smoothIrisX, smoothIrisY);
+
+      // Periodic autonomous blink every 2.5s - 4.5s
+      let openAmount = 1;
+      if (blinkStartTime < 0 && now >= nextBlinkTime) {
+        blinkStartTime = now;
+      }
+      if (blinkStartTime >= 0) {
+        const elapsed = now - blinkStartTime;
+        if (elapsed < BLINK_DURATION_MS) {
+          const closeDuration = BLINK_DURATION_MS * 0.45;
+          if (elapsed < closeDuration) {
+            openAmount = 1 - elapsed / closeDuration;
+          } else {
+            openAmount =
+              (elapsed - closeDuration) / (BLINK_DURATION_MS - closeDuration);
+          }
         } else {
-          setEyeOpen(0);
-          return;
+          blinkStartTime = -1;
+          nextBlinkTime = now + randomBlinkInterval();
+          openAmount = 1;
         }
+      }
 
-        setEyeOpen(open);
-        rafId = window.requestAnimationFrame(animate);
-      };
+      setEyeOpen(clamp(openAmount, 0, 1));
+      rafId = window.requestAnimationFrame(tick);
+    };
 
-      rafId = window.requestAnimationFrame(animate);
+    const startLoop = () => {
+      if (rafId !== 0) return;
+      const now = performance.now();
+      lastTime = now;
+      blinkStartTime = -1;
+      nextBlinkTime = now + randomBlinkInterval();
+      setEyeOpen(1);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      blinkStartTime = -1;
+      setEyeOpen(1);
     };
 
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            runSequence();
+            isVisible = true;
+            startLoop();
+          } else {
+            isVisible = false;
+            stopLoop();
+            resetTargetToCenter();
           }
         }
       },
-      { threshold: 0.45 }
+      { threshold: 0.1 }
     );
 
     observer.observe(section);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('mouseout', onWindowMouseOut, { passive: true });
+    window.addEventListener('blur', resetTargetToCenter);
+    document.documentElement.addEventListener('pointerleave', resetTargetToCenter);
+
     return () => {
+      isVisible = false;
       observer.disconnect();
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('mouseout', onWindowMouseOut);
+      window.removeEventListener('blur', resetTargetToCenter);
+      document.documentElement.removeEventListener(
+        'pointerleave',
+        resetTargetToCenter
+      );
     };
   }, []);
 
@@ -103,36 +248,58 @@ export function Act05Outro() {
       {/* Top quiet spacer */}
       <div className="h-4" />
 
-      {/* Center stillness: miniature eye -> hairline + minimal LINE wordmark */}
+      {/* Center stillness: miniature tracking eye + minimal LINE wordmark */}
       <div className="flex flex-col items-center gap-8">
         <svg
+          ref={svgRef}
           viewBox="0 0 200 100"
           className="h-10 w-24 overflow-visible"
           fill="none"
+          shapeRendering="geometricPrecision"
           aria-hidden="true"
         >
           <defs>
             <clipPath id="act05-mini-eye">
-              <path ref={clipRef} d="M 0,50 Q 100,50 200,50 Q 100,50 0,50 Z" />
+              <path
+                ref={clipRef}
+                d="M 0,50 Q 100,10 200,50 Q 100,90 0,50 Z"
+              />
             </clipPath>
           </defs>
           <g clipPath="url(#act05-mini-eye)">
-            <circle cx="100" cy="50" r="18" stroke="#FFFFFF" strokeWidth="1.2" />
-            <circle cx="100" cy="50" r="6" fill="#FFFFFF" />
+            <rect x="0" y="0" width="200" height="100" fill="#000000" />
+            <g ref={irisGroupRef}>
+              <circle
+                cx="100"
+                cy="50"
+                r="19"
+                fill="#000000"
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                vectorEffect="non-scaling-stroke"
+              />
+              <g ref={pupilGroupRef}>
+                <circle cx="100" cy="50" r="6.5" fill="#FFFFFF" />
+              </g>
+            </g>
           </g>
           <path
             ref={topLidRef}
-            d="M 0,50 Q 100,50 200,50"
+            d="M 0,50 Q 100,10 200,50"
             stroke="#FFFFFF"
-            strokeWidth="1.2"
+            strokeWidth="1.5"
             strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+            shapeRendering="geometricPrecision"
           />
           <path
             ref={bottomLidRef}
-            d="M 0,50 Q 100,50 200,50"
+            d="M 0,50 Q 100,90 200,50"
             stroke="#FFFFFF"
-            strokeWidth="1.2"
+            strokeWidth="1.5"
             strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+            shapeRendering="geometricPrecision"
           />
         </svg>
 

@@ -37,10 +37,13 @@ export function Act04Gallery() {
     ).matches;
     if (prefersReducedMotion) return;
 
+    const section = sectionRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!section || !canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    let isVisible = false;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -83,6 +86,7 @@ export function Act04Gallery() {
     };
 
     const updatePointer = (clientX: number, clientY: number) => {
+      if (!isVisible) return;
       const now = performance.now();
       const dtSec = Math.max((now - pointer.lastTime) / 1000, 0.004);
       const rect = canvas.getBoundingClientRect();
@@ -150,6 +154,11 @@ export function Act04Gallery() {
     let rafId = 0;
 
     const tick = (now: number) => {
+      if (!isVisible) {
+        rafId = 0;
+        return;
+      }
+
       const dt = clamp((now - lastFrameTime) / 1000, 0.001, 0.033);
       lastFrameTime = now;
 
@@ -330,9 +339,41 @@ export function Act04Gallery() {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (rafId !== 0) return;
+      lastFrameTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      releaseAllGrabbed();
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            isVisible = true;
+            startLoop();
+          } else {
+            isVisible = false;
+            stopLoop();
+          }
+        }
+      },
+      { rootMargin: '100px 0px 100px 0px', threshold: 0 }
+    );
+
+    observer.observe(section);
+
     return () => {
-      window.cancelAnimationFrame(rafId);
+      isVisible = false;
+      observer.disconnect();
+      stopLoop();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', releaseAllGrabbed);

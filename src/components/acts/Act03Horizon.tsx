@@ -41,12 +41,16 @@ function easeOutExpoish(x: number): number {
   return 3 * inv * inv * u * y1 + 3 * inv * u * u * y2 + u * u * u;
 }
 
+const DEPTH_SCRIM_GRADIENT =
+  'radial-gradient(ellipse 55% 32% at 40% 64%, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.10) 40%, rgba(0, 0, 0, 0) 75%)';
+
 export function Act03Horizon() {
   const sectionRef = useRef<HTMLElement>(null);
   const morphSvgRef = useRef<SVGSVGElement>(null);
   const morphPathRef = useRef<SVGPathElement>(null);
   const wipeContainerRef = useRef<HTMLDivElement>(null);
   const basePhotoRef = useRef<HTMLImageElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
   const depthTextRef = useRef<HTMLDivElement>(null);
   const ridgeCutoutRef = useRef<HTMLImageElement>(null);
   const leftAnchorRef = useRef<HTMLDivElement>(null);
@@ -152,6 +156,9 @@ export function Act03Horizon() {
         depthTextRef.current.style.opacity = textOpacity.toFixed(3);
         depthTextRef.current.style.transform = `translate3d(${textX.toFixed(3)}%, 0, 0)`;
       }
+      if (scrimRef.current) {
+        scrimRef.current.style.opacity = textOpacity.toFixed(3);
+      }
 
       // 5. Seamless pure-white sky hand-off into Act 04 (0.86 - 1.00)
       if (whiteOutRef.current) {
@@ -178,6 +185,11 @@ export function Act03Horizon() {
           src="/images/mountain.webp"
           alt="Monochrome mountain horizon"
           className="absolute inset-0 z-0 h-full w-full object-cover object-center"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[5]"
+          style={{ background: DEPTH_SCRIM_GRADIENT }}
         />
         <div className="absolute inset-0 z-10 flex items-center justify-start px-8 sm:px-16">
           <h2 className="font-display text-[18vw] leading-none font-black tracking-[-0.06em] text-white uppercase select-none">
@@ -207,6 +219,14 @@ export function Act03Horizon() {
             alt="Monochrome mountain horizon"
             className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center will-change-transform select-none"
             decoding="async"
+          />
+
+          {/* z-[5]: Soft radial dark scrim strictly between mountain.webp and DEPTH */}
+          <div
+            ref={scrimRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[5] will-change-[opacity]"
+            style={{ background: DEPTH_SCRIM_GRADIENT, opacity: 0 }}
           />
 
           {/* z-10: Oversized Display Text framed in misty center-left valley (bottom-left quarter/third of D anchored behind ridge) */}

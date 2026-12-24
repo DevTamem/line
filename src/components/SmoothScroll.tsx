@@ -4,16 +4,23 @@ import Lenis from 'lenis';
 interface SmoothScrollContextValue {
   scrollTo: (
     target: number | string | HTMLElement,
-    options?: { duration?: number; immediate?: boolean }
+    options?: { duration?: number; immediate?: boolean; force?: boolean }
   ) => void;
+  stop: () => void;
+  start: () => void;
 }
 
 const SmoothScrollContext = createContext<SmoothScrollContextValue>({
-  scrollTo: (target) => {
+  scrollTo: (target, options) => {
     if (typeof target === 'number') {
-      window.scrollTo({ top: target, behavior: 'smooth' });
+      window.scrollTo({
+        top: target,
+        behavior: options?.immediate ? 'auto' : 'smooth',
+      });
     }
   },
+  stop: () => {},
+  start: () => {},
 });
 
 export function useSmoothScroll(): SmoothScrollContextValue {
@@ -68,6 +75,7 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
         lenisRef.current.scrollTo(target, {
           duration: options?.duration ?? 1.2,
           immediate: options?.immediate ?? false,
+          force: options?.force ?? false,
         });
       } else if (typeof target === 'number') {
         window.scrollTo({
@@ -75,6 +83,12 @@ export function SmoothScroll({ children }: SmoothScrollProps) {
           behavior: options?.immediate ? 'auto' : 'smooth',
         });
       }
+    },
+    stop: () => {
+      lenisRef.current?.stop();
+    },
+    start: () => {
+      lenisRef.current?.start();
     },
   }).current;
 

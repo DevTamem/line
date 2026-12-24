@@ -56,6 +56,7 @@ export function Act01Intro() {
   const anchorRefs = useRef<Array<SVGGElement | null>>([]);
   const wordRefs = useRef<Array<HTMLDivElement | null>>([]);
   const lineWordRef = useRef<HTMLDivElement>(null);
+  const lineLitRef = useRef<HTMLSpanElement>(null);
   const letterLRef = useRef<HTMLSpanElement>(null);
   const letterIRef = useRef<HTMLSpanElement>(null);
   const dropLineRef = useRef<SVGLineElement>(null);
@@ -229,6 +230,18 @@ export function Act01Intro() {
         node.style.opacity = flash > 0.02 ? flash.toFixed(3) : '0';
       }
 
+      // Circuit Ignition: sweep lit LINE overlay left-to-right the moment incoming line hits `L` (0.84 -> 0.90)
+      const igniteRaw = clamp(mapRange(progress, 0.84, 0.90, 0, 1), 0, 1);
+      const igniteT = 1 - Math.pow(1 - igniteRaw, 3); // crisp easeOutCubic
+
+      if (lineLitRef.current) {
+        const rightInset = ((1 - igniteT) * 100).toFixed(2);
+        lineLitRef.current.style.clipPath = `inset(0% ${rightInset}% 0% 0%)`;
+      }
+
+      // Gently dim surrounding setup words once LINE ignites so nothing competes with the lit wordmark
+      const setupDimScale = lerp(1, 0.36, igniteT);
+
       // Progressive crisp opacity entrance for each word
       const wordWindows: ReadonlyArray<[number, number]> = [
         [0.0, 0.04], // EVERYTHING
@@ -242,16 +255,17 @@ export function Act01Intro() {
         const el = wordRefs.current[i];
         if (!el) continue;
         const [start, end] = wordWindows[i];
-        const alpha = i === 0 ? 1 : clamp(mapRange(progress, start, end, 0, 1), 0, 1);
-        el.style.opacity = alpha.toFixed(3);
+        const baseAlpha = i === 0 ? 1 : clamp(mapRange(progress, start, end, 0, 1), 0, 1);
+        const finalAlpha = i < 4 ? baseAlpha * setupDimScale : baseAlpha;
+        el.style.opacity = finalAlpha.toFixed(3);
       }
 
       if (lineWordRef.current) {
         lineWordRef.current.style.opacity = '1';
       }
 
-      // Single uninterrupted SVG vertical drop line extending from bottom center of `I` past bottom edge
-      const dropT = clamp(mapRange(progress, 0.835, 1.0, 0, 1), 0, 1);
+      // Single uninterrupted SVG vertical drop line fires right as the ignition surge passes the `I` stem (0.855 -> 1.00)
+      const dropT = clamp(mapRange(progress, 0.855, 1.0, 0, 1), 0, 1);
       if (dropLineRef.current) {
         if (dropT <= 0.001) {
           dropLineRef.current.style.opacity = '0';
@@ -429,12 +443,29 @@ export function Act01Intro() {
             className="pointer-events-none absolute z-10 select-none"
             style={{ left: LINE_WORD_LEFT, top: LINE_WORD_TOP, opacity: 0 }}
           >
-            <div ref={lineWordRef}>
-              <span className="font-display block text-[188px] leading-none font-black tracking-[-0.05em] text-white uppercase">
+            <div ref={lineWordRef} className="relative">
+              {/* Base dim layer in normal flow (protects exact letterLRef & letterIRef measurements) */}
+              <span className="font-display block text-[188px] leading-none font-black tracking-[-0.05em] text-white/12 uppercase">
                 <span ref={letterLRef} className="inline-block tracking-normal -mr-[0.05em]">
                   L
                 </span>
                 <span ref={letterIRef} className="inline-block tracking-normal -mr-[0.05em]">
+                  I
+                </span>
+                NE
+              </span>
+
+              {/* Lit pure-white overlay with identical metrics, wiped left-to-right on contact */}
+              <span
+                ref={lineLitRef}
+                aria-hidden="true"
+                className="font-display pointer-events-none absolute inset-0 block text-[188px] leading-none font-black tracking-[-0.05em] text-white uppercase select-none"
+                style={{ clipPath: 'inset(0% 100% 0% 0%)' }}
+              >
+                <span className="inline-block tracking-normal -mr-[0.05em]">
+                  L
+                </span>
+                <span className="inline-block tracking-normal -mr-[0.05em]">
                   I
                 </span>
                 NE
